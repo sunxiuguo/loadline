@@ -39,6 +39,27 @@ describe('createNotifier', () => {
     expect(notifications.requestPermission).not.toHaveBeenCalled();
   });
 
+  it('notifies only for strictly newer prompt epochs within a continuous wait', async () => {
+    const notifications = fakeNotifications('granted');
+    const notifier = createNotifier(notifications.api, memoryOptIn(true).store);
+    notifier.update([]);
+    notifier.update([needsYou]);
+    const first = alertOf({ promptAt: '2026-11-21T18:09:00.123456789Z' });
+    const second = alertOf({ promptAt: '2026-11-21T18:09:00.123456790Z' });
+    notifier.update([first]);
+    notifier.update([first]); // repeat
+    notifier.update([second]); // sub-millisecond new prompt
+    notifier.update([first]); // older observation
+    notifier.update([needsYou]); // server restart loses the ephemeral time
+    notifier.update([second]); // replay after restart
+    expect(notifications.shown).toHaveLength(3);
+    notifier.update([alertOf({ promptAt: '2026-11-21T18:09:01Z' })]);
+    expect(notifications.shown).toHaveLength(4);
+    notifier.update([]); // a definitive end to the wait
+    notifier.update([alertOf({ since: '2026-11-21T18:10:00Z' })]);
+    expect(notifications.shown).toHaveLength(5);
+  });
+
   it('stays quiet while off, and about alerts it already knew of when turned on', async () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn().store);

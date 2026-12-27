@@ -53,8 +53,11 @@ type Alert struct {
 	// session entered needs_you, when the account went on credits, and
 	// otherwise the evaluation time. The tracker keeps the first Since it saw
 	// for an alert of the other kinds that persists.
-	Since   time.Time
-	Message string
+	Since time.Time
+	// PromptAt names a newer explicit request within the same needs-you
+	// episode. It does not change Since, priority or the wait threshold.
+	PromptAt time.Time
+	Message  string
 }
 
 // AlertConfig holds the thresholds that raise alerts.
@@ -214,7 +217,7 @@ func appendSessionAlerts(alerts []Alert, session Session, cfg AlertConfig, now t
 
 	if session.State == StateNeedsYou && now.Sub(session.StateAt) >= cfg.NeedsYouAfter {
 		alerts = append(alerts, Alert{
-			Kind: AlertNeedsYou, Dir: session.Dir, Session: session.ID, Since: session.StateAt,
+			Kind: AlertNeedsYou, Dir: session.Dir, Session: session.ID, Since: session.StateAt, PromptAt: session.alertPromptAt,
 			Message: needsYouMessage(label, session.WaitReason),
 		})
 	}

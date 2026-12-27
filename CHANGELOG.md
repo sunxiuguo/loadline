@@ -93,6 +93,10 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Fixed
 
+- A tool finishing beside an unanswered permission prompt no longer briefly hides **Needs you** or
+  restarts the wait and its alert. A new explicit prompt can still notify, even when the previous
+  prompt was denied without a hook. The new reminder marker is only kept in memory. (#184)
+
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)

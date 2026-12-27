@@ -206,11 +206,12 @@ type ModelTotal struct {
 // AlertView is something the user should look at. Account alerts have an
 // empty Session.
 type AlertView struct {
-	Kind    domain.AlertKind `json:"kind"`
-	Dir     domain.ConfigDir `json:"dir"`
-	Session domain.SessionID `json:"session"`
-	Since   time.Time        `json:"since"`
-	Message string           `json:"message"`
+	Kind     domain.AlertKind `json:"kind"`
+	Dir      domain.ConfigDir `json:"dir"`
+	Session  domain.SessionID `json:"session"`
+	Since    time.Time        `json:"since"`
+	PromptAt Timestamp        `json:"promptAt"`
+	Message  string           `json:"message"`
 }
 
 // Timestamp is a moment that may be unknown. It encodes as an RFC 3339 time
@@ -487,7 +488,7 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 func alertViews(alerts []domain.Alert) []AlertView {
 	views := make([]AlertView, len(alerts))
 	for i, a := range alerts {
-		views[i] = AlertView{Kind: a.Kind, Dir: a.Dir, Session: a.Session, Since: viewTime(a.Since), Message: a.Message}
+		views[i] = AlertView{Kind: a.Kind, Dir: a.Dir, Session: a.Session, Since: viewTime(a.Since), PromptAt: Timestamp(a.PromptAt), Message: a.Message}
 	}
 	return views
 }

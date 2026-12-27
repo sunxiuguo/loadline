@@ -981,13 +981,13 @@ func TestTracker_NeedsYouAlertDatesEachWait(t *testing.T) {
 		t.Fatalf("alerts %+v, want needs_you since +0s", got)
 	}
 
-	// The user answers and the session asks again before the next view, so
-	// the alert never stopped showing; it still dates from the new wait.
+	// A new explicit request advances the alert marker even though the
+	// continuous wait never stopped showing and keeps its original age.
 	h.tr.Apply(hook(26, s1, "PostToolUse"))
 	h.tr.Apply(hook(27, s1, "PermissionRequest"))
 	h.clock.Set(at(50))
-	if got := h.tr.Snapshot().Alerts; len(got) != 1 || !got[0].Since.Equal(at(27)) {
-		t.Errorf("alerts %+v, want needs_you since +27s", got)
+	if got := h.tr.Snapshot().Alerts; len(got) != 1 || !got[0].Since.Equal(at(0)) || !time.Time(got[0].PromptAt).Equal(at(27)) {
+		t.Errorf("alerts %+v, want continuous wait +0s and new explicit prompt +27s", got)
 	}
 }
 
@@ -1051,8 +1051,9 @@ func TestTracker_NeedsYouRecheckStopsWhenNothingWaits(t *testing.T) {
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
 	h.clock.Set(at(1))
 	h.tr.Apply(hook(1, s1, "PostToolUse"))
-
-	h.clock.Set(at(2))
+	// A completion is ambiguous until a current poll confirms work resumed.
+	h.tr.ApplyPoll(dirA, at(2), []domain.Poll{busyPoll(2, s1)})
+	h.clock.Set(at(3))
 	h.ticker.fire()
 	if got := h.ticker.pending(); len(got) != 0 {
 		t.Errorf("pending timers %v once nothing waits, want none", got)

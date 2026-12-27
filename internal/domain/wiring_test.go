@@ -130,6 +130,11 @@ func actedOn(words []string) map[string][]string {
 func actsOn(name, detail string) bool {
 	for state := domain.StateStarting; state <= domain.StateEnded; state++ {
 		s := sessionIn(state, 10)
+		if state == domain.StateNeedsYou {
+			// A PostToolUse clears prompt metadata even though it cannot prove
+			// that the session stopped waiting.
+			s.WaitTool, s.WaitSince = "Bash", at(10)
+		}
 		s.Subagents = 1
 		for _, agent := range []string{"", "agent-7"} {
 			h := hook(20, name)

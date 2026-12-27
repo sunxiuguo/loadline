@@ -827,6 +827,7 @@
       "dir": "/home/dev/.claude",
       "session": "3f1c7a52-0d4e-4b8e-9a51-6c2f0e7d9b10",
       "since": "2026-11-21T17:58:48Z",
+      "promptAt": "2026-11-21T17:59:20Z",
       "message": "copper-lantern needs you: permission prompt"
     },
     {
@@ -834,6 +835,7 @@
       "dir": "/home/dev/.claude",
       "session": "",
       "since": "2026-11-21T18:00:00Z",
+      "promptAt": null,
       "message": "Main is on pace to run out of its weekly limit before it resets"
     },
     {
@@ -841,6 +843,7 @@
       "dir": "/home/dev/.claude",
       "session": "",
       "since": "2026-11-21T17:35:00Z",
+      "promptAt": null,
       "message": "Main is using usage credits"
     },
     {
@@ -848,6 +851,7 @@
       "dir": "/home/dev/.claude-studio",
       "session": "",
       "since": "2026-11-21T17:48:00Z",
+      "promptAt": null,
       "message": "studio is using usage credits"
     },
     {
@@ -855,6 +859,7 @@
       "dir": "/home/dev/.claude",
       "session": "",
       "since": "2026-11-21T18:00:00Z",
+      "promptAt": null,
       "message": "Main has used about $4.00 of its $5.00 in usage credits"
     },
     {
@@ -862,6 +867,7 @@
       "dir": "/home/dev/.claude-b",
       "session": "",
       "since": "2026-11-21T18:00:00Z",
+      "promptAt": null,
       "message": "other has spent $6.00 today, reaching its $5.00 daily budget"
     },
     {
@@ -869,6 +875,7 @@
       "dir": "/home/dev/.claude",
       "session": "",
       "since": "2026-11-21T18:00:00Z",
+      "promptAt": null,
       "message": "Main is at 92% of its weekly limit"
     },
     {
@@ -876,6 +883,7 @@
       "dir": "/home/dev/.claude",
       "session": "8a2b9c41-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
       "since": "2026-11-21T18:00:00Z",
+      "promptAt": null,
       "message": "harbor-api is at 88% of its context window"
     }
   ],

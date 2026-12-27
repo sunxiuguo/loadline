@@ -99,7 +99,7 @@ const notifyingKinds: ReadonlySet<AlertKind> = new Set<AlertKind>(['needs_you', 
 export function createNotifier(api: NotificationApi, optIn: OptInStore): Notifier {
   const state = signal<NotifierState>(initialState(api.permission(), optIn.load()));
   // Null until the first update, which only records what is showing.
-  let known: ReadonlySet<string> | null = null;
+  let known: ReadonlyMap<string, string> | null = null;
 
   return {
     state,
@@ -120,14 +120,20 @@ export function createNotifier(api: NotificationApi, optIn: OptInStore): Notifie
       state.value = initialState(api.permission(), optIn.load());
     },
     update: (alerts) => {
-      const current = new Set<string>();
+      const current = new Map<string, string>();
       for (const alert of alerts) {
         if (!notifyingKinds.has(alert.kind)) {
           continue;
         }
         const key = keyOf(alert);
-        current.add(key);
-        if (state.value === 'on' && known !== null && !known.has(key)) {
+        const previous = current.get(key) ?? known?.get(key);
+        const epoch = alert.kind === 'needs_you' ? promptEpoch(alert.promptAt) : '';
+        // A server restart forgets prompt details. Keep the latest live
+        // epoch for as long as this continuous waiting episode is showing.
+        const newest = previous !== undefined && previous > epoch ? previous : epoch;
+        current.set(key, newest);
+        if (state.value === 'on' && known !== null &&
+            (previous === undefined || epoch > previous)) {
           api.show('Loadline', alert.message, key);
         }
       }
@@ -161,6 +167,14 @@ function stateFor(permission: NotificationPermission): NotifierState {
     case 'default':
       return 'off';
   }
+}
+
+// The server emits UTC RFC3339 with up to nanosecond precision. Pad the
+// variable fraction so lexical ordering does not lose sub-millisecond prompts.
+function promptEpoch(value: AlertView['promptAt']): string {
+  if (!value) return '';
+  const match = /^(.*?)(?:\.(\d{1,9}))?Z$/.exec(value);
+  return match === null ? '' : `${match[1]}.${(match[2] ?? '').padEnd(9, '0')}Z`;
 }
 
 function keyOf(alert: AlertView): string {

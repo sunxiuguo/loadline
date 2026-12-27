@@ -191,6 +191,14 @@ type Session struct {
 	WaitTool   string
 	WaitTarget string
 	WaitSince  time.Time
+	// alertPromptAt is the latest explicit request in the continuous wait,
+	// when newer than StateAt. It survives ambiguous tool completions but
+	// never enters history. It is only used to distinguish live alerts.
+	alertPromptAt time.Time
+	// alertReplayFloor is the last persisted sighting before this live
+	// reducer observed a restored wait. Replayed hooks at or before it
+	// cannot make a fresh notification. It is not stored.
+	alertReplayFloor time.Time
 	// unclearUntil is the time before which a prompt names nothing, as another
 	// may be the one the user is asked: a subagent asked then, or a session
 	// that a store kept was last seen then.

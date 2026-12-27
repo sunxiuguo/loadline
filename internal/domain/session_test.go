@@ -268,10 +268,10 @@ func TestApply(t *testing.T) {
 			want:   wantIn(domain.StateWorking, 10),
 		},
 		{
-			name:   "PostToolUse after a prompt resumes work",
+			name:   "PostToolUse alone cannot confirm a prompt answered",
 			start:  sessionIn(domain.StateWorking, 10),
 			events: []domain.Event{hook(20, "PermissionRequest"), hook(30, "PostToolUse")},
-			want:   wantIn(domain.StateWorking, 30),
+			want:   wantNeedsYou(20, "permission prompt"),
 		},
 		{
 			name:   "PostToolUse outside a prompt changes nothing",

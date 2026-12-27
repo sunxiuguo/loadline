@@ -168,6 +168,6 @@ func (t *Tracker) recheck() {
 
 func sameAlerts(a, b []AlertView) bool {
 	return slices.EqualFunc(a, b, func(x, y AlertView) bool {
-		return x.Kind == y.Kind && x.Dir == y.Dir && x.Session == y.Session && x.Since.Equal(y.Since) && x.Message == y.Message
+		return x.Kind == y.Kind && x.Dir == y.Dir && x.Session == y.Session && x.Since.Equal(y.Since) && time.Time(x.PromptAt).Equal(time.Time(y.PromptAt)) && x.Message == y.Message
 	})
 }

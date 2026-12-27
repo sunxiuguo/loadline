@@ -70,6 +70,11 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //   - An error lasts until a new turn: Stop, idle_prompt and an idle poll
 //     leave it in place.
 func Apply(s Session, e Event) Session {
+	if s.State == StateNeedsYou && s.observedAt.IsZero() {
+		// The store preserves LastSeenAt but no prompt identity. Remember
+		// that cutoff across first hooks/polls, including replay at equality.
+		s.alertReplayFloor = latest(s.alertReplayFloor, s.LastSeenAt)
+	}
 	switch e := e.(type) {
 	case Hook:
 		return forgetProcess(s, applyHook(s, e), e)
@@ -136,6 +141,12 @@ func applyOvertaken(s Session, h Hook) Session {
 	if h.AgentID != "" {
 		s = s.noteSubagentPrompt(h)
 	}
+	// A late explicit prompt can be newer than the last one even when
+	// tool metadata was cleared by an overlapping completion. It cannot
+	// describe a different process, or contradict the newer wait reason.
+	if h.AgentID == "" && !h.StartsProcess() && !s.runsElsewhere(h.PID) && s.compatiblePrompt(h) {
+		s = s.noticePrompt(h)
+	}
 	if s.WaitSince.IsZero() || !h.At.After(s.WaitSince) {
 		return s
 	}
@@ -199,12 +210,34 @@ func onPermissionRequest(s Session, h Hook) Session { return askUser(s, reasonPe
 // askUser has the session wait for reason on what h, a prompt of its own, asks
 // the user about. Unlike StateAt, WaitSince moves with every new prompt.
 func askUser(s Session, reason string, h Hook) Session {
-	s = moveTo(s, StateNeedsYou, reason, h.At)
+	s = moveTo(s, StateNeedsYou, reason, h.At).noticePrompt(h)
 	if h.At.Before(s.unclearUntil) {
 		return s.forgetWait()
 	}
 	s.WaitTool, s.WaitTarget, s.WaitSince = h.ToolName, h.ToolTarget, h.At
 	return s
+}
+
+// noticePrompt observes a distinct, newer explicit prompt without changing
+// how long the session has continuously needed the user. A replay has the
+// original envelope time; notifications and polls do not identify a prompt.
+func (s Session) noticePrompt(h Hook) Session {
+	if s.State == StateNeedsYou && h.At.After(s.StateAt) && h.At.After(s.alertPromptAt) && h.At.After(s.alertReplayFloor) && !h.At.Before(s.unclearUntil) {
+		s.alertPromptAt = h.At
+	}
+	return s
+}
+
+func (s Session) compatiblePrompt(h Hook) bool {
+	switch h.Name {
+	case "PermissionRequest":
+		return s.WaitReason == "" || s.WaitReason == reasonPermission
+	case "PreToolUse":
+		return slices.Contains(AskingTools(), h.ToolName) &&
+			(s.WaitReason == "" || s.WaitReason == reasonPermission || s.WaitReason == reasonInput)
+	default:
+		return false
+	}
 }
 
 // noteSubagentPrompt notes that h, a subagent's hook, asks the user, if it
@@ -249,11 +282,14 @@ func onPreToolUse(s Session, h Hook) Session {
 	return askUser(s, reasonInput, h)
 }
 
-func onPostToolUse(s Session, h Hook) Session {
+func onPostToolUse(s Session, _ Hook) Session {
 	if s.State != StateNeedsYou {
 		return s
 	}
-	return moveTo(s, StateWorking, "", h.At)
+	// In a parallel turn this is not evidence that the user answered the
+	// currently open prompt. Its tool details may be wrong; a later poll
+	// or a definitive turn boundary decides whether waiting has ended.
+	return s.forgetWait()
 }
 
 func onStop(s Session, h Hook) Session {
@@ -507,6 +543,7 @@ func moveTo(s Session, state State, reason string, at time.Time) Session {
 		s.EndedAt, s.Subagents, s.running, s.stopped = at, 0, agentIDs{}, agentIDs{}
 	}
 	s.prev, s.State, s.StateAt = s.State, state, at
+	s.alertPromptAt = time.Time{}
 	return s.forgetWait().settleExited(state == StateEnded)
 }
 
@@ -547,7 +584,7 @@ func (s Session) forgetWait() Session {
 // that: the part of it that no history keeps.
 func (s Session) WithoutWait() Session {
 	s = s.forgetWait()
-	s.unclearUntil, s.startedUnnamed = time.Time{}, false
+	s.unclearUntil, s.startedUnnamed, s.alertPromptAt, s.alertReplayFloor = time.Time{}, false, time.Time{}, time.Time{}
 	return s
 }
 
@@ -575,7 +612,7 @@ func (s Session) ExitPresumed() bool { return s.exitPresumed }
 func (s Session) Shifted(d time.Duration) Session {
 	for _, t := range []*time.Time{
 		&s.StateAt, &s.observedAt, &s.StartedAt, &s.LastSeenAt, &s.LastActivityAt, &s.LastStatusAt, &s.EndedAt,
-		&s.WaitSince, &s.unclearUntil,
+		&s.WaitSince, &s.unclearUntil, &s.alertPromptAt, &s.alertReplayFloor,
 	} {
 		if !t.IsZero() {
 			*t = t.Add(d)

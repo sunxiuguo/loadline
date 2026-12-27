@@ -258,5 +258,7 @@ export type AlertView = {
   readonly dir: string;
   readonly session: string;
   readonly since: Timestamp;
+  /** A newer explicit prompt in the same wait, or null after a server restart. */
+  readonly promptAt: Timestamp | null;
   readonly message: string;
 };

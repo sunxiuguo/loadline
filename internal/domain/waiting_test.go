@@ -154,7 +154,7 @@ func TestSession_AnAnsweredPromptThatComesInLateSetsNothing(t *testing.T) {
 	late := permissionRequest(20, "Bash")
 
 	assertWaitsOnNothing(t, applyAll(working(), hook(30, "PostToolUse"), late), domain.StateWorking)
-	assertWaitsOnNothing(t, applyAll(working(), late, hook(30, "PostToolUse"), late), domain.StateWorking)
+	assertWaitsOnNothing(t, applyAll(working(), late, hook(30, "PostToolUse"), late), domain.StateNeedsYou)
 	assertWaitsOnNothing(t, applyAll(working(), sessionEnd(30, "other"), late), domain.StateEnded)
 	assertWaitsOnNothing(t, applyAll(working(), sessionEnd(30, "other"), permissionRequest(40, "Bash")), domain.StateEnded)
 }
@@ -284,7 +284,7 @@ func TestSession_LeavingNeedsYouClearsWhatItWaitedOn(t *testing.T) {
 		event domain.Event
 		want  domain.State
 	}{
-		"PostToolUse":                        {hook(30, "PostToolUse"), domain.StateWorking},
+		"PostToolUse (ambiguous)":            {hook(30, "PostToolUse"), domain.StateNeedsYou},
 		"UserPromptSubmit":                   {hook(30, "UserPromptSubmit"), domain.StateWorking},
 		"Stop":                               {hook(30, "Stop"), domain.StateIdle},
 		"a notification that it is idle":     {notification(30, "idle_prompt"), domain.StateIdle},
@@ -469,4 +469,93 @@ func TestSession_ARestoredSessionTakesNoPromptOlderThanItsLastSighting(t *testin
 	assertWaitsOn(t, applyAll(restored, last), "Edit", at(30))
 	assertWaitsOn(t, applyAll(restored, older, last), "Edit", at(30))
 	assertWaitsOn(t, applyAll(restored, permissionRequest(40, "Edit")), "Edit", at(40))
+}
+
+// An unrelated completion cannot establish that the user's prompt was answered.
+func TestSession_ParallelToolCompletionKeepsWaitingEpisode(t *testing.T) {
+	for _, tool := range []string{"Read", "Bash", ""} {
+		t.Run(tool, func(t *testing.T) {
+			s := applyAll(working(), permissionRequest(20, "Bash"), postToolUse(30, tool))
+			assertWaitsOnNothing(t, s, domain.StateNeedsYou)
+			if !s.StateAt.Equal(at(20)) {
+				t.Fatalf("wait since %s, want +20s", sinceT0(s.StateAt))
+			}
+			s = domain.Apply(s, waiting(40, "permission prompt"))
+			if s.State != domain.StateNeedsYou || !s.StateAt.Equal(at(20)) {
+				t.Fatalf("poll changed continuous wait: %v since %s", s.State, sinceT0(s.StateAt))
+			}
+			s = domain.Apply(s, poll(50, "busy"))
+			assertWaitsOnNothing(t, s, domain.StateWorking)
+		})
+	}
+}
+
+// Explicit prompt hooks, unlike repeated polls and notifications, can show a
+// new request even when the session never left its continuous wait.
+func TestSession_AlertPromptAdvancesOnlyOnNewExplicitPrompt(t *testing.T) {
+	current := applyAll(working(), permissionRequest(20, "Bash"))
+	alert := func(s domain.Session) domain.Alert {
+		t.Helper()
+		got := domain.Evaluate(domain.AlertInput{Sessions: []domain.Session{s}}, defaultAlertConfig, at(100))
+		if len(got) != 1 || got[0].Kind != domain.AlertNeedsYou || !got[0].Since.Equal(at(20)) {
+			t.Fatalf("alerts %+v, want one continuous wait since +20s", got)
+		}
+		return got[0]
+	}
+	if !alert(current).PromptAt.IsZero() {
+		t.Fatal("first prompt should use continuous episode")
+	}
+	current = applyAll(current, postToolUse(30, "WebFetch"), waiting(40, "permission prompt"))
+	if !alert(current).PromptAt.IsZero() {
+		t.Fatal("ambiguous completion and poll must not create a new alert")
+	}
+	// Denial may produce no hook; a genuinely new, same-tool PermissionRequest counts.
+	fresh := permissionRequest(50, "Bash")
+	current = domain.Apply(current, fresh)
+	if !alert(current).PromptAt.Equal(at(50)) {
+		t.Fatal("new explicit request did not create a new alert identity")
+	}
+	current = applyAll(current, postToolUse(51, "Bash"), waiting(60, "permission prompt"), fresh,
+		permissionRequest(45, "Edit"), inSubagent(permissionRequest(65, "Read")))
+	if !alert(current).PromptAt.Equal(at(50)) {
+		t.Fatal("duplicate, stale or subagent hook advanced the identity")
+	}
+	// A newer explicit request overtaken by a waiting poll can still be new.
+	current = applyAll(current, waiting(80, "permission prompt"), permissionRequest(70, "Read"))
+	if !alert(current).PromptAt.Equal(at(70)) {
+		t.Fatal("late new request did not create an alert identity")
+	}
+	if !alert(current.WithoutWait()).PromptAt.IsZero() {
+		t.Fatal("prompt marker must not survive history stripping")
+	}
+}
+
+func TestSession_RestoredWaitDoesNotAlertAgainForLatestReplayedHook(t *testing.T) {
+	restored := domain.Session{
+		ID: sid, Dir: dirA, PID: pid, State: domain.StateNeedsYou,
+		StateAt: at(20), StartedAt: at(0), LastSeenAt: at(40), WaitReason: "permission prompt",
+	}
+	for _, first := range []string{"hook", "poll"} {
+		t.Run(first, func(t *testing.T) {
+			current := restored
+			if first == "poll" {
+				current = domain.Apply(current, waiting(41, "permission prompt"))
+			}
+			current = applyAll(current, permissionRequest(40, "Bash"), permissionRequest(40, "Bash"))
+			alerts := domain.Evaluate(domain.AlertInput{Sessions: []domain.Session{current}}, defaultAlertConfig, at(100))
+			if len(alerts) != 1 || !alerts[0].PromptAt.IsZero() {
+				t.Fatalf("restored replay became a new prompt: %+v", alerts)
+			}
+			current = applyAll(current, waiting(45, "permission prompt"), permissionRequest(40, "Bash"))
+			alerts = domain.Evaluate(domain.AlertInput{Sessions: []domain.Session{current}}, defaultAlertConfig, at(100))
+			if len(alerts) != 1 || !alerts[0].PromptAt.IsZero() {
+				t.Fatalf("post-poll replay became a new prompt: %+v", alerts)
+			}
+			current = domain.Apply(current, permissionRequest(50, "Bash"))
+			alerts = domain.Evaluate(domain.AlertInput{Sessions: []domain.Session{current}}, defaultAlertConfig, at(100))
+			if len(alerts) != 1 || !alerts[0].PromptAt.Equal(at(50)) {
+				t.Fatalf("new request after restart must alert: %+v", alerts)
+			}
+		})
+	}
 }
